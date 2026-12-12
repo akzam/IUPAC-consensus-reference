@@ -1,6 +1,6 @@
 # Technical Manual — calculate_fp_burden.py
 
-**Version:** 5.3.7  
+**Version:** 6.0.0  
 **Language:** Python 3.8+  
 **Dependencies:** pandas >= 1.3.0, numpy >= 1.20.0  
 **License:** MIT
@@ -135,9 +135,9 @@ assert abs(recall_gain_pp - recall_gain_pp_check) < 1e-10
 ### 2. Absolute burden
 
 ```python
-additional_tp = QUERY.TP_consensus - QUERY.TP_baseline
+additional_tp = TRUTH.TP_consensus - TRUTH.TP_baseline
 additional_fp = QUERY.FP_consensus - QUERY.FP_baseline
-additional_fn = (TRUTH.TOTAL_cons - QUERY.TP_cons) - (TRUTH.TOTAL_base - QUERY.TP_base)
+additional_fn = TRUTH.FN_cons - TRUTH.FN_base
 ```
 
 ### 3. TP:FP ratio and Net Benefit
@@ -363,10 +363,10 @@ Example: `4.75 [2.27-7.11]`
 
 ### Overall aggregation
 
-For overall summaries (summing across stratification rows), counts are summed within each sample first, then recall/precision/F1 are **recomputed from aggregated counts** rather than averaged:
+The default overall level sums SNV and INDEL counts within each sample, caller, condition, region and filter. Counts are never summed across callers, conditions, Filter, Genotype or Subtype, and summing across regions needs `--allow-region-sum`. Recall/precision/F1 are **recomputed from aggregated counts** rather than averaged:
 
 ```python
-Recall_overall  = sum(QUERY.TP) / sum(TRUTH.TOTAL)
+Recall_overall  = sum(TRUTH.TP) / sum(TRUTH.TP + TRUTH.FN)
 Precision_overall = sum(QUERY.TP) / sum(QUERY.TP + QUERY.FP)
 ```
 
@@ -703,7 +703,7 @@ Compute overall metrics at configurable aggregation levels.
 
 **Args:**
 - `df_raw`: Output from `compute_burden()` for multiple samples
-- `levels`: List of level names (e.g., `["caller-region", "caller"]`)
+- `levels`: List of level names (e.g., `["caller-condition-region"]`; see `check_overall_level()` for the rules)
 
 **Returns:**
 - DataFrame with overall metrics recomputed from summed counts
@@ -816,4 +816,4 @@ Generate reproducibility audit document.
 
 1. Krusche P, et al. **Haplotype comparison tools / hap.py.** 2018.
 2. Dwarshuis N, et al. **The GIAB genomic stratifications resource for human reference genomes.** *Nat Commun* 2024.
-3. Saidin A, Ricos MG, Dibbens LM. **IUPAC consensus references improve variant detection in clinically challenging genomic regions.** *Cell Genomics*. 2026.
+3. Saidin A, Ricos MG, Dibbens LM. **IUPAC encoding of common SNPs in GRCh38 increases short-read variant recall in low-mappability regions, with caller-dependent precision: a stratified benchmark with novoAlign.** Manuscript in preparation. 2026.

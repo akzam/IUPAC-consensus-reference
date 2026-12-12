@@ -2,6 +2,27 @@
 
 All notable changes to `calculate_fp_burden.py` are documented in this file.
 
+## [6.0.0] – 2026-12-12
+
+Corrections in response to peer review. Outputs from v5.3.7 that report INDEL counts, recall from summed counts, or "overall" sums should be regenerated.
+
+### Fixed
+- **INDEL subtype rows were double-counted.** hap.py extended outputs contain nine INDEL subtype rows that partition the overall row. They were summed with it, doubling INDEL counts and multiplying INDEL region sizes by ten. Only the overall row (`Subtype` = `*`) is now loaded, and `Subtype` is a default grouping key.
+- **Truth-side and query-side counts were mixed.** `Additional_TP` and `Additional_FN` now use `TRUTH.TP` and `TRUTH.FN`; recall recomputed from summed counts uses `TRUTH.TP / (TRUTH.TP + TRUTH.FN)`. `Additional_FP` and precision stay query-side. `Additional_TP_query` is kept for reference. `TRUTH.TP` and `TRUTH.FN` are now required input columns.
+- **Overall levels summed alternative pipelines and overlapping regions.** Levels that sum over callers or conditions are refused. Levels that sum over regions need `--allow-region-sum`. Filter, Genotype and Subtype are never summed. Default level is now `caller-condition-region`.
+- **Medians could be taken over several rows from one sample.** Aggregation now stops if a group holds more than one row per sample.
+- **Selecting `--filters ALL PASS` discarded every comparison** (a warning referenced undefined variables). Removed; ALL and PASS are reported as separate operating points.
+- **Median-of-medians pooled ALL and PASS rows.** Filter is now kept as a key.
+- **Single-comparison mode ignored `--dry-run`.** Fixed; batch dry-run now loads and validates every file instead of only the manifest.
+- **A batch with failed comparisons exited 0.** It now exits 5.
+- **Duplicate manifest rows were silently median-averaged.** They now stop the run.
+
+### Changed
+- Ranges are written as `median [min to max]`, so negative ranges stay readable.
+- Example data replaced with real hap.py rows (3 samples x 3 callers x 3 pipelines) and long-format manifests.
+- Tests rewritten: 43 tests, including numerical checks where truth and query TP differ, subtype handling, ALL/PASS separation, exit codes, and an end-to-end check against independently computed values.
+- Documentation updated to the new formulas; citations no longer claim publication.
+
 ## [5.3.7] – 2026-05-23
 
 ### Added

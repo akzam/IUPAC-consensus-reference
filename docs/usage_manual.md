@@ -1,6 +1,6 @@
 # Usage Manual — calculate_fp_burden.py
 
-**Version:** 5.3.7  
+**Version:** 6.0.0  
 **Purpose:** Calculate absolute false-positive (FP) and true-positive (TP) burden from hap.py benchmarking outputs, with explicit percentage-point (pp) derivation, Laplace-adjusted ratios, and full reproducibility audit.
 
 ---
@@ -85,7 +85,11 @@ The script consumes **hap.py summary CSV/TSV files** (the standard output of `ha
 | `QUERY.FP` | False positive count | Yes |
 | `QUERY.TP` | True positive count | Yes |
 | `TRUTH.TOTAL` | Total truth variants | Yes |
+| `TRUTH.TP` | True positives, truth side (used for recall and Additional_TP) | Yes |
+| `TRUTH.FN` | False negatives, truth side | Yes |
 | `Subset.IS_CONF.Size` | Confident region size (bp) | Yes |
+
+Only the overall row of each variant type (`Subtype` = `*`) is used; INDEL subtype rows are dropped on loading.
 
 > **Tip:** These columns are standard in hap.py v0.3.15+ outputs. If your files are missing any, re-run hap.py with the `--write-vcf` and `--stratification` flags.
 
@@ -95,9 +99,8 @@ A CSV or TSV with **exactly** these columns:
 
 ```csv
 sample,caller,condition,baseline_path,consensus_path
-HG001,bcftools,1KG_AF10pc,HG001_bwa_GRCh38_bcftools.csv,HG001_1KG_AF10pc_bcftools.csv
-HG001,bcftools,1KG_AF30pc,HG001_bwa_GRCh38_bcftools.csv,HG001_1KG_AF30pc_bcftools.csv
-HG001,freebayes,1KG_AF10pc,HG001_bwa_GRCh38_freebayes.csv,HG001_1KG_AF10pc_freebayes.csv
+HG001,bcftools,novoalign_gnomADr3_AF10,examples/happy_outputs/HG001_novoalign_GRCh38_bcftools.extended.csv,examples/happy_outputs/HG001_novoalign_gnomADr3_AF10_bcftools.extended.csv
+HG001,freebayes,novoalign_gnomADr3_AF10,examples/happy_outputs/HG001_novoalign_GRCh38_freebayes.extended.csv,examples/happy_outputs/HG001_novoalign_gnomADr3_AF10_freebayes.extended.csv
 HG002,bcftools,1KG_AF10pc,HG002_bwa_GRCh38_bcftools.csv,HG002_1KG_AF10pc_bcftools.csv
 HG005,bcftools,1KG_AF10pc,HG005_bwa_GRCh38_bcftools.csv,HG005_1KG_AF10pc_bcftools.csv
 ```
@@ -161,13 +164,14 @@ usage: calculate_fp_burden.py [-h] [--baseline BASELINE] [--consensus CONSENSUS]
 | `--output` | Auto | Output CSV path (single mode only) |
 | `--group-by` | See below | Columns for aggregation grouping |
 
-Default grouping: `Caller`, `Condition`, `Type`, `Subset`, `Filter`, `Genotype`
+Default grouping: `Caller`, `Condition`, `Type`, `Subtype`, `Subset`, `Filter`, `Genotype`. Each group must hold one row per sample.
 
 ### Aggregation Options
 
 | Argument | Default | Description |
 |----------|---------|-------------|
-| `--overall-levels` | All caller-focused levels | Overall aggregation levels (e.g., `caller-region`, `caller`) |
+| `--overall-levels` | `caller-condition-region` | Overall levels. Every level keeps caller and condition; levels without `region` need `--allow-region-sum` |
+| `--allow-region-sum` | False | Allow summing over regions; use only with non-overlapping `--regions` |
 | `--mom-levels` | `caller-condition-type`, `caller-condition` | Median-of-medians levels |
 | `--no-overall` | False | Skip overall aggregation |
 | `--no-mom` | False | Skip median-of-medians calculation |
@@ -178,7 +182,7 @@ Default grouping: `Caller`, `Condition`, `Type`, `Subset`, `Filter`, `Genotype`
 | Argument | Description |
 |----------|-------------|
 | `--verbose`, `-v` | Enable debug-level logging |
-| `--dry-run` | Validate all inputs without writing outputs |
+| `--dry-run` | Load and validate every input file without writing outputs (batch and single mode) |
 | `--debug-columns` | Include verification columns (`*_check`) in output |
 | `--report-mismatches` | Write detailed mismatch report for TRUTH.TOTAL / size drift |
 | `--version` | Show version and exit |

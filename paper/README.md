@@ -3,8 +3,9 @@
 This directory contains scripts to reproduce the figures and supplemental tables
 for the manuscript:
 
-> Saidin A, Ricos MG, Dibbens LM. *IUPAC consensus references improve variant
-detection in clinically challenging genomic regions.* Cell Genomics. 2026.
+> Saidin A, Ricos MG, Dibbens LM. IUPAC encoding of common SNPs in GRCh38 increases short-read variant recall in low-mappability regions, with caller-dependent precision: a stratified benchmark with novoAlign. Manuscript in preparation (2026).
+
+> The figure scripts below were written for the earlier version of the manuscript. The revised figures are built from the rebuilt summaries; update these scripts before release.
 
 ## Figures
 

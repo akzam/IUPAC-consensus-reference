@@ -13,13 +13,14 @@ python3 --version
 # Install dependencies (if not already installed)
 # pip install pandas numpy
 
+cd "$(dirname "$0")/.."
+
 # Run batch processing with example manifest
 echo "Running batch processing..."
 python3 scripts/calculate_fp_burden.py \
-    --manifest examples/manifests/samples_manifest.tsv \
-    --output-prefix example_output/ \
-    --regions AllAutosomes lowmappabilityall segdups CMRG MHC \
-    --filters ALL \
+    --manifest examples/manifests/iupac_vs_novoalign_GRCh38.csv \
+    --output-prefix example_output/run \
+    --filters ALL PASS \
     --verbose
 
 echo ""
@@ -28,7 +29,7 @@ ls -lh example_output/
 
 echo ""
 echo "=== Preview of CSV table ==="
-head -5 example_output/example_output_table.csv
+head -5 example_output/run_table.csv
 
 echo ""
 echo "=== Done ==="

@@ -2,8 +2,8 @@
 
 This document describes the complete command-line workflow used in:
 
-> **IUPAC consensus references improve variant detection in clinically challenging genomic regions**  
-> Saidin A, Ricos MG, Dibbens LM. *Cell Genomics*. 2026.
+> **IUPAC encoding of common SNPs in GRCh38 increases short-read variant recall in low-mappability regions, with caller-dependent precision: a stratified benchmark with novoAlign**  
+> Saidin A, Ricos MG, Dibbens LM. Manuscript in preparation. 2026.
 
 ---
 
@@ -167,7 +167,9 @@ bcftools filter -i 'INFO/AF >= 0.30' -Oz -o 1KG_SNP_AF30pc.vcf.gz 1KG_snp.vcf.gz
 bcftools index 1KG_SNP_AF30pc.vcf.gz
 ```
 
-### 1.3 dbSNP
+### 1.3 dbSNP (not used in the revised analysis)
+
+> The dbSNP configurations were dropped from the revised analysis. `INFO/CAF[0]` is the frequency of the reference allele, so the filters below select sites by reference-allele frequency and do not give common alternate alleles. The CAF90 set held 78.5 million positions. The commands are kept only as a record of what was run.
 
 ```bash
 # Input: dbSNP build 151 VCF

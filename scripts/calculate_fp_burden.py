@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
 """
 ================================================================================
-calculate_fp_burden.py v5
+calculate_fp_burden.py v6.0.0
 ================================================================================
 Calculate absolute false-positive (FP) and true-positive (TP) burden from
 hap.py benchmarking outputs. Supports multiple consensus conditions, aggregates
 medians across samples, and produces publication-ready tables with FULL
 REPRODUCIBILITY AUDIT - including explicit percentage-point (pp) derivation.
 
-AUTHOR
-    Scientific Reviewer / Manuscript Revision Assistant
+AUTHORS
+    Akzam Saidin, Michael G. Ricos, Leanne M. Dibbens
 
-DATE
-    2026-05-23
+VERSION
+    6.0.0 (2026-12-12). See docs/CHANGELOG.md for the changes from v5.3.7.
 
 DEPENDENCIES
     python >= 3.8
@@ -43,9 +43,8 @@ MANIFEST FORMAT
 
     Example:
         sample,caller,condition,baseline_path,consensus_path
-        HG001,bcftools,1KG_AF10pc,HG001_bwa_GRCh38_bcftools.csv,HG001_1KG_AF10pc_bcftools.csv
-        HG001,bcftools,1KG_AF30pc,HG001_bwa_GRCh38_bcftools.csv,HG001_1KG_AF30pc_bcftools.csv
-        HG002,bcftools,1KG_AF10pc,HG002_bwa_GRCh38_bcftools.csv,HG002_1KG_AF10pc_bcftools.csv
+        HG001,bcftools,gnomADr3_AF10,HG001_novoalign_GRCh38_bcftools.extended.csv,HG001_novoalign_gnomADr3_AF10_bcftools.extended.csv
+        HG002,bcftools,gnomADr3_AF10,HG002_novoalign_GRCh38_bcftools.extended.csv,HG002_novoalign_gnomADr3_AF10_bcftools.extended.csv
 
 OUTPUT FILES (batch mode)
     Stratified outputs (Type/Filter/Genotype level):
@@ -54,7 +53,7 @@ OUTPUT FILES (batch mode)
         {prefix}_table.txt                       : Plain-text table
         {prefix}_table.tex                       : LaTeX table
         {prefix}_table.csv                       : Clean CSV table
-    Overall outputs (summed across stratifications; configurable via --overall-levels):
+    Overall outputs (SNVs and INDELs summed within region; see --overall-levels):
         {prefix}_overall_summary_median_range.csv : Medians [min-max] by dimension combination
         {prefix}_overall_table.txt                : Plain-text table
         {prefix}_overall_table.tex                : LaTeX table
@@ -72,6 +71,18 @@ KEY METRICS
     Net_benefit        : Signed TP - FP (clinically intuitive)
 
     All metrics include verification columns for reproducibility.
+
+COUNTING CONVENTIONS (v6)
+    hap.py reports truth-side and query-side counts separately, and the two TP
+    counts need not agree for haplotype-equivalent calls. This script uses:
+        Recall      = TRUTH.TP / (TRUTH.TP + TRUTH.FN)    (truth side)
+        Precision   = QUERY.TP / (QUERY.TP + QUERY.FP)    (query side)
+        Additional_TP = TRUTH.TP_consensus - TRUTH.TP_baseline
+        Additional_FN = TRUTH.FN_consensus - TRUTH.FN_baseline
+        Additional_FP = QUERY.FP_consensus - QUERY.FP_baseline
+    Only the overall hap.py row of each variant type (Subtype "*") is used. The
+    INDEL subtype rows (I1_5, D6_15, ...) partition the overall row; summing them
+    with it double-counts variants and multiplies region sizes.
 
 PERCENTAGE-POINT (pp) DERIVATION (for reproducibility)
     All percentage-point changes are derived directly from hap.py METRIC values:
@@ -98,6 +109,7 @@ ERROR CODES
     2  : Invalid arguments or missing required files
     3  : Manifest format error
     4  : Data validation error (missing columns, empty groups, etc.)
+    5  : Batch completed, but at least one comparison failed (see log)
 
 ================================================================================
 """
@@ -121,15 +133,20 @@ import numpy as np
 REQUIRED_HAPPY_COLUMNS = [
     "Type", "Subtype", "Subset", "Filter", "Genotype",
     "METRIC.Recall", "METRIC.Precision", "QUERY.FP", "QUERY.TP",
-    "TRUTH.TOTAL", "Subset.IS_CONF.Size"
+    "TRUTH.TOTAL", "TRUTH.TP", "TRUTH.FN", "Subset.IS_CONF.Size"
 ]
+
+# hap.py label for the overall row of a variant type
+OVERALL_SUBTYPE = "*"
+
+__version__ = "6.0.0"
 
 REQUIRED_MANIFEST_COLUMNS = [
     "sample", "caller", "condition", "baseline_path", "consensus_path"
 ]
 
 DEFAULT_GROUP_COLS = [
-    "Caller", "Condition", "Type", "Subset", "Filter", "Genotype"
+    "Caller", "Condition", "Type", "Subtype", "Subset", "Filter", "Genotype"
 ]
 
 LOG_FORMAT = "[%(levelname)s] %(message)s"
@@ -212,10 +229,10 @@ def validate_manifest(manifest_df: pd.DataFrame, path: str) -> None:
     if not dups.empty:
         dup_groups = manifest_df.groupby(dup_cols).size()
         n_dup_groups = (dup_groups > 1).sum()
-        logging.warning(
+        raise ManifestError(
             f"Manifest contains {len(dups)} duplicate row(s) across "
-            f"{n_dup_groups} unique sample+caller+condition group(s). "
-            f"Duplicates will be averaged (median) after per-file computation."
+            f"{n_dup_groups} sample+caller+condition group(s). Each "
+            f"sample+caller+condition must appear once."
         )
 
     for idx, row in manifest_df.iterrows():
@@ -253,7 +270,7 @@ def validate_happy_dataframe(df: pd.DataFrame, source: str) -> None:
             )
 
     numeric_cols = ["METRIC.Recall", "METRIC.Precision", "QUERY.FP", "QUERY.TP",
-                    "TRUTH.TOTAL", "Subset.IS_CONF.Size"]
+                    "TRUTH.TOTAL", "TRUTH.TP", "TRUTH.FN", "Subset.IS_CONF.Size"]
     for col in numeric_cols:
         if not pd.api.types.is_numeric_dtype(df[col]):
             raise DataValidationError(
@@ -269,6 +286,8 @@ def validate_happy_dataframe(df: pd.DataFrame, source: str) -> None:
         raise DataValidationError(f"Negative FP counts in {source}")
     if (df["QUERY.TP"] < 0).any():
         raise DataValidationError(f"Negative TP counts in {source}")
+    if (df["TRUTH.TP"] < 0).any() or (df["TRUTH.FN"] < 0).any():
+        raise DataValidationError(f"Negative TRUTH.TP or TRUTH.FN counts in {source}")
 
     logging.debug(f"Validated hap.py data: {len(df)} rows, {len(df.columns)} columns from {source}")
 
@@ -276,12 +295,15 @@ def validate_happy_dataframe(df: pd.DataFrame, source: str) -> None:
 # DATA LOADING
 # ==============================================================================
 
-def load_happy(path: str) -> pd.DataFrame:
+def load_happy(path: str, overall_rows_only: bool = True) -> pd.DataFrame:
     """
     Load a hap.py summary CSV/TSV with robust error handling.
 
     Args:
         path: Path to hap.py summary file
+        overall_rows_only: Keep only rows with Subtype "*" (the overall row of
+            each variant type). Default True. hap.py extended outputs also
+            contain INDEL subtype rows that partition the overall row.
 
     Returns:
         Validated pandas DataFrame
@@ -306,6 +328,16 @@ def load_happy(path: str) -> pd.DataFrame:
 
     df.columns = [c.strip() for c in df.columns]
     validate_happy_dataframe(df, path)
+    if overall_rows_only and "Subtype" in df.columns:
+        is_overall = df["Subtype"].astype(str) == OVERALL_SUBTYPE
+        if not is_overall.any():
+            raise DataValidationError(
+                f"No overall rows (Subtype '{OVERALL_SUBTYPE}') found in {path}."
+            )
+        dropped = int((~is_overall).sum())
+        if dropped:
+            logging.debug(f"Dropped {dropped} subtype row(s) from {path}; using Subtype '*' rows only")
+        df = df[is_overall].reset_index(drop=True)
     return df
 
 
@@ -446,12 +478,12 @@ def compute_burden(df_base: pd.DataFrame, df_cons: pd.DataFrame,
     # ABSOLUTE BURDEN METRICS
     # ==============================================================================
 
+    # Truth-side counts for TP and FN, query-side for FP (see module docstring)
     merged["Additional_FP"] = merged["QUERY.FP_cons"] - merged["QUERY.FP_base"]
-    merged["Additional_TP"] = merged["QUERY.TP_cons"] - merged["QUERY.TP_base"]
-    merged["Additional_FN"] = (
-        (merged["TRUTH.TOTAL_cons"] - merged["QUERY.TP_cons"]) -
-        (merged["TRUTH.TOTAL_base"] - merged["QUERY.TP_base"])
-    )
+    merged["Additional_TP"] = merged["TRUTH.TP_cons"] - merged["TRUTH.TP_base"]
+    merged["Additional_FN"] = merged["TRUTH.FN_cons"] - merged["TRUTH.FN_base"]
+    # Query-side TP change, kept for reference only
+    merged["Additional_TP_query"] = merged["QUERY.TP_cons"] - merged["QUERY.TP_base"]
 
     # Warn when TRUTH.TOTAL differs between baseline and consensus
     both_not_na = merged["TRUTH.TOTAL_cons"].notna() & merged["TRUTH.TOTAL_base"].notna()
@@ -465,8 +497,8 @@ def compute_burden(df_base: pd.DataFrame, df_cons: pd.DataFrame,
         logging.warning(
             f"{truth_mismatch} stratification row(s) have mismatched TRUTH.TOTAL "
             f"between baseline and consensus for {sample}/{caller}/{condition}. "
-            f"Additional_FN values for those rows are unreliable because the "
-            f"change in FN is contaminated by a change in truth set size. "
+            f"Small differences are expected from haplotype-aware matching; "
+            f"large ones suggest different truth sets or regions. "
             f"First 5 examples:\n{examples}"
 
         )
@@ -548,8 +580,8 @@ def compute_burden(df_base: pd.DataFrame, df_cons: pd.DataFrame,
     merged["FP_per_Mbp_base"]    = merged["QUERY.FP_base"] / conf_mb_base_safe
     merged["FP_per_Mbp_cons"]    = merged["QUERY.FP_cons"] / conf_mb_cons_safe
     merged["Additional_FP_per_Mbp"] = merged["Additional_FP"] / conf_mb_base_safe
-    merged["TP_per_Mbp_base"]    = merged["QUERY.TP_base"] / conf_mb_base_safe
-    merged["TP_per_Mbp_cons"]    = merged["QUERY.TP_cons"] / conf_mb_cons_safe
+    merged["TP_per_Mbp_base"]    = merged["TRUTH.TP_base"] / conf_mb_base_safe
+    merged["TP_per_Mbp_cons"]    = merged["TRUTH.TP_cons"] / conf_mb_cons_safe
     merged["Additional_TP_per_Mbp"] = merged["Additional_TP"] / conf_mb_base_safe
 
     # Per 100 truth variants
@@ -557,8 +589,8 @@ def compute_burden(df_base: pd.DataFrame, df_cons: pd.DataFrame,
     merged["FP_per_100_truth_base"]    = merged["QUERY.FP_base"] / truth_safe * 100
     merged["FP_per_100_truth_cons"]    = merged["QUERY.FP_cons"] / truth_safe * 100
     merged["Additional_FP_per_100_truth"] = merged["Additional_FP"] / truth_safe * 100
-    merged["TP_per_100_truth_base"]    = merged["QUERY.TP_base"] / truth_safe * 100
-    merged["TP_per_100_truth_cons"]    = merged["QUERY.TP_cons"] / truth_safe * 100
+    merged["TP_per_100_truth_base"]    = merged["TRUTH.TP_base"] / truth_safe * 100
+    merged["TP_per_100_truth_cons"]    = merged["TRUTH.TP_cons"] / truth_safe * 100
     merged["Additional_TP_per_100_truth"] = merged["Additional_TP"] / truth_safe * 100
 
     # Metadata
@@ -581,10 +613,10 @@ def compute_burden(df_base: pd.DataFrame, df_cons: pd.DataFrame,
         # F1-score (harmonic mean of recall and precision)
         "F1_base", "F1_cons", "F1_gain_pp",
         # Truth and query counts
-        "TRUTH.TOTAL_base", "QUERY.TP_base", "QUERY.FP_base",
-        "TRUTH.TOTAL_cons", "QUERY.TP_cons", "QUERY.FP_cons",
+        "TRUTH.TOTAL_base", "TRUTH.TP_base", "TRUTH.FN_base", "QUERY.TP_base", "QUERY.FP_base",
+        "TRUTH.TOTAL_cons", "TRUTH.TP_cons", "TRUTH.FN_cons", "QUERY.TP_cons", "QUERY.FP_cons",
         # Absolute burden
-        "Additional_TP", "Additional_FP", "Additional_FN",
+        "Additional_TP", "Additional_FP", "Additional_FN", "Additional_TP_query",
         "TP_FP_ratio", "FP_pct_increase",
         # Normalized burden
         "Additional_TP_per_Mbp", "Additional_FP_per_Mbp",
@@ -637,6 +669,17 @@ def aggregate_summary(df_raw: pd.DataFrame, group_cols: Optional[List[str]] = No
 
     logging.info(f"Aggregating across {df_raw['Sample'].nunique()} sample(s) by {group_cols}")
 
+    # Each group must hold at most one row per sample, so that the median is
+    # taken across samples and not across rows from the same sample.
+    if "Sample" in df_raw.columns:
+        per_sample_rows = df_raw.groupby(group_cols + ["Sample"], sort=False).size()
+        if (per_sample_rows > 1).any():
+            n_bad = int((per_sample_rows > 1).sum())
+            raise AggregationError(
+                f"{n_bad} group(s) contain more than one row per sample for grouping "
+                f"{group_cols}. Add the missing key to --group-by (e.g. Subtype, "
+                f"Filter or Genotype) so that each sample contributes one value."
+            )
     try:
         agg_dict = {m: ["median", "min", "max", "count"] for m in metrics}
         grouped = df_raw.groupby(group_cols, sort=False).agg(agg_dict)
@@ -693,8 +736,34 @@ def _parse_level_name(level_name: str) -> List[str]:
     return cols
 
 
+def check_overall_level(level: str, allow_region_sum: bool = False) -> None:
+    """
+    Refuse overall levels that would sum counts that must not be summed.
+
+    Callers and conditions are alternative pipelines applied to the same reads,
+    so summing over them counts the same variants several times. GIAB
+    stratifications overlap (every stratification is a subset of the
+    autosomes), so summing over regions is only valid for regions the user has
+    confirmed do not overlap (--allow-region-sum).
+    """
+    dims = set(level.lower().split("-"))
+    if not {"caller", "condition"} <= dims:
+        raise AggregationError(
+            f"Overall level '{level}' would sum over alternative callers or "
+            f"conditions applied to the same reads. Levels must include both "
+            f"'caller' and 'condition'."
+        )
+    if "region" not in dims and not allow_region_sum:
+        raise AggregationError(
+            f"Overall level '{level}' sums over regions, and GIAB stratifications "
+            f"overlap. Select non-overlapping regions with --regions and pass "
+            f"--allow-region-sum to confirm."
+        )
+
+
 def compute_overall_by_caller_region(df_raw: pd.DataFrame,
-                                     levels: Optional[List[str]] = None) -> pd.DataFrame:
+                                     levels: Optional[List[str]] = None,
+                                     allow_region_sum: bool = False) -> pd.DataFrame:
     """
     Compute overall metrics at configurable aggregation levels.
 
@@ -723,16 +792,9 @@ def compute_overall_by_caller_region(df_raw: pd.DataFrame,
     recomputed, then aggregated as median [min-max] across samples.
     """
     if levels is None:
-        levels = [
-            "caller-condition-type-region",
-            "caller-condition-region",
-            "caller-condition-type",
-            "caller-condition",
-            "caller-type-region",
-            "caller-region",
-            "caller-type",
-            "caller",
-        ]
+        levels = ["caller-condition-region"]
+    for level in levels:
+        check_overall_level(level, allow_region_sum=allow_region_sum)
 
     # Base required columns (always needed)
     base_required = [
@@ -752,8 +814,10 @@ def compute_overall_by_caller_region(df_raw: pd.DataFrame,
         logging.warning(f"Missing columns in raw data: {missing}")
 
     sum_cols = ["Additional_TP", "Additional_FP", "Additional_FN",
-                "QUERY.TP_base", "QUERY.TP_cons", 
+                "QUERY.TP_base", "QUERY.TP_cons",
                 "QUERY.FP_base", "QUERY.FP_cons",
+                "TRUTH.TP_base", "TRUTH.TP_cons",
+                "TRUTH.FN_base", "TRUTH.FN_cons",
                 "TRUTH.TOTAL_base", "TRUTH.TOTAL_cons",
                 "Subset.IS_CONF.Size_base"]
     sum_cols = [c for c in sum_cols if c in df_raw.columns]
@@ -776,13 +840,14 @@ def compute_overall_by_caller_region(df_raw: pd.DataFrame,
         # mathematically incorrect. We must compute them from the
         # aggregated TP, FP, and TRUTH.TOTAL.
         # ------------------------------------------------------------------
-        truth_total_base = df_ps["TRUTH.TOTAL_base"].replace(0, np.nan)
-        truth_total_cons = df_ps["TRUTH.TOTAL_cons"].replace(0, np.nan)
+        # Recall from truth-side counts, precision from query-side counts
+        truth_total_base = (df_ps["TRUTH.TP_base"] + df_ps["TRUTH.FN_base"]).replace(0, np.nan)
+        truth_total_cons = (df_ps["TRUTH.TP_cons"] + df_ps["TRUTH.FN_cons"]).replace(0, np.nan)
         query_total_base = (df_ps["QUERY.TP_base"] + df_ps["QUERY.FP_base"]).replace(0, np.nan)
         query_total_cons = (df_ps["QUERY.TP_cons"] + df_ps["QUERY.FP_cons"]).replace(0, np.nan)
 
-        df_ps["Recall_base_raw"] = df_ps["QUERY.TP_base"] / truth_total_base
-        df_ps["Recall_cons_raw"] = df_ps["QUERY.TP_cons"] / truth_total_cons
+        df_ps["Recall_base_raw"] = df_ps["TRUTH.TP_base"] / truth_total_base
+        df_ps["Recall_cons_raw"] = df_ps["TRUTH.TP_cons"] / truth_total_cons
         df_ps["Precision_base_raw"] = df_ps["QUERY.TP_base"] / query_total_base
         df_ps["Precision_cons_raw"] = df_ps["QUERY.TP_cons"] / query_total_cons
 
@@ -900,15 +965,16 @@ def compute_overall_by_caller_region(df_raw: pd.DataFrame,
             logging.warning(f"Skipping invalid overall level: {level}")
             continue
 
-        # Per-sample keys always include Sample + final keys
-        per_sample_keys = ["Sample"] + final_keys
-
+        # Per-sample keys always include Sample and the hap.py keys that must
+        # never be summed over: Filter (ALL contains PASS), Genotype and Subtype.
+        never_summed = [c for c in ("Filter", "Genotype", "Subtype") if c in df_raw.columns]
+        per_sample_keys = ["Sample"] + final_keys + never_summed
         df_ps = _build_per_sample(per_sample_keys)
         if df_ps.empty:
             logging.warning(f"No data for overall level: {level}")
             continue
 
-        df_agg = _aggregate_across_samples(df_ps, final_keys)
+        df_agg = _aggregate_across_samples(df_ps, final_keys + never_summed)
         if df_agg.empty:
             logging.warning(f"Aggregation produced no results for level: {level}")
             continue
@@ -1033,9 +1099,9 @@ def compute_median_of_medians(df_raw: pd.DataFrame,
             logging.warning(f"Skipping invalid MoM level: {level}")
             continue
 
-        # Per-sample keys always include Sample + final keys
-        per_sample_keys = ["Sample"] + final_keys
-
+        # Never take medians across ALL and PASS rows together
+        keep = [c for c in ("Filter",) if c in df_raw.columns]
+        per_sample_keys = ["Sample"] + final_keys + keep
         df_mom_level = _mom_for_level(df_raw, per_sample_keys, level)
         if df_mom_level.empty:
             logging.warning(f"No data for MoM level: {level}")
@@ -1069,7 +1135,7 @@ def compute_median_of_medians(df_raw: pd.DataFrame,
 
 
 def format_median_range(median, min_val, max_val) -> str:
-    """Format a metric as 'median [min-max]' with appropriate precision."""
+    """Format a metric as 'median [min to max]' with appropriate precision."""
     if abs(median) >= 100:
         fmt = ".0f"
     elif abs(median) >= 10:
@@ -1092,7 +1158,8 @@ def format_median_range(median, min_val, max_val) -> str:
         if abs(median - min_val) < 1e-12 and abs(median - max_val) < 1e-12:
             return med_str
 
-    return f"{med_str} [{lo_str}-{hi_str}]"
+    # " to " rather than "-" so negative ranges stay readable (e.g. [-0.15 to -0.11])
+    return f"{med_str} [{lo_str} to {hi_str}]"
 
 # ==============================================================================
 # TABLE FORMATTING
@@ -1256,7 +1323,7 @@ def write_reproducibility_doc(output_prefix: str, df_raw: pd.DataFrame,
     lines.append("# Reproducibility Audit Trail")
     lines.append("")
     lines.append(f"**Generated:** {datetime.now().isoformat()}")
-    lines.append(f"**Script:** calculate_fp_burden.py v5.3.7")
+    lines.append(f"**Script:** calculate_fp_burden.py v{__version__}")
     lines.append(f"**Manifest:** {manifest_path}")
     lines.append("")
     lines.append("---")
@@ -1398,13 +1465,22 @@ def process_manifest(manifest_path: str, output_prefix: str,
                      mom_levels: Optional[List[str]] = None,
                      no_overall: bool = False,
                      no_mom: bool = False,
-                     report_mismatches: bool = False) -> Tuple[pd.DataFrame, pd.DataFrame]:
-    """Batch process manifest and produce all outputs."""
-    manifest = load_manifest(manifest_path)
+                     report_mismatches: bool = False,
+                     allow_region_sum: bool = False) -> Tuple[pd.DataFrame, pd.DataFrame, list]:
+    """Batch process manifest and produce all outputs.
 
+    Returns (df_raw, df_summary, errors); errors lists failed comparisons.
+    """
+    manifest = load_manifest(manifest_path)
     if dry_run:
-        logging.info("DRY RUN: All inputs and files validated. No outputs will be written.")
-        return pd.DataFrame(), pd.DataFrame()
+        # Load and validate every hap.py file, but write nothing
+        n_files = 0
+        for _, row in manifest.iterrows():
+            for col in ("baseline_path", "consensus_path"):
+                load_happy(row[col])
+                n_files += 1
+        logging.info(f"DRY RUN: manifest and {n_files} hap.py file(s) validated. No outputs written.")
+        return pd.DataFrame(), pd.DataFrame(), []
 
     all_raw = []
     all_mismatch_records: List[pd.DataFrame] = []
@@ -1452,16 +1528,8 @@ def process_manifest(manifest_path: str, output_prefix: str,
                 if after < before:
                     logging.debug(f"  Filtered to {after}/{before} rows matching filters: {filters}")
 
-                # Warn about double-counting when ALL and PASS are both selected
-                if "ALL" in filters and "PASS" in filters:
-                    logging.warning(
-                        f"Both 'ALL' and 'PASS' filters selected for {sample}/{caller}/{condition}. "
-                        f"Note that the 'ALL' row in hap.py output includes all variants (both passing "
-                        f"and failing filters), while 'PASS' includes only passing variants. In overall "
-                        f"aggregation (which sums across Filter), selecting both will double-count PASS "
-                        f"variants. Use --filters ALL alone for complete counts, or --filters PASS alone "
-                        f"for filtered counts only."
-                    )
+                # ALL and PASS are reported as separate operating points; they
+                # are never summed together (Filter is always a grouping key).
 
             if result.empty:
                 logging.warning(f"[{idx+1}/{total}] {label}: No rows remaining after region/filter selection")
@@ -1558,7 +1626,8 @@ def process_manifest(manifest_path: str, output_prefix: str,
     df_overall = pd.DataFrame()
     if not no_overall:
         try:
-            df_overall = compute_overall_by_caller_region(df_raw, levels=overall_levels)
+            df_overall = compute_overall_by_caller_region(df_raw, levels=overall_levels,
+                                                          allow_region_sum=allow_region_sum)
             if not df_overall.empty:
                 logging.info(f"[2b] Computed {len(df_overall)} overall group(s)")
         except Exception as e:
@@ -1601,7 +1670,7 @@ def process_manifest(manifest_path: str, output_prefix: str,
             caption="Median recall/precision changes and absolute TP/FP burden across GIAB samples."
         )
         with open(tex_path, "w") as f:
-            f.write("% Generated by calculate_fp_burden.py v5.3.7\n")
+            f.write(f"% Generated by calculate_fp_burden.py v{__version__}\n")
             f.write("% Median [min-max] across samples\n\n")
             f.write(latex)
         logging.info(f"[4] LaTeX table: {tex_path}")
@@ -1639,11 +1708,10 @@ def process_manifest(manifest_path: str, output_prefix: str,
                 f.write("\n\n")
                 f.write("-" * 55 + "\n\n")
                 f.write("Notes:\n")
-                f.write("- Overall = summed across Filter, Genotype, Subtype\n")
-                f.write("- Type=Overall rows = summed across all variant types\n")
-                f.write("- Type=SNV/INDEL rows = summed across Filter/Genotype/Subtype only\n")
-                f.write("- WARNING: Selecting both 'ALL' and 'PASS' filters double-counts PASS\n")
-                f.write("  variants in overall aggregation. Use one or the other.\n")
+                f.write("- Overall = counts summed within each sample over the dimensions\n")
+                f.write("  missing from the level name (variant types, and regions only with\n")
+                f.write("  --allow-region-sum). Callers, conditions, Filter, Genotype and\n")
+                f.write("  Subtype are never summed.\n")
                 f.write("- TP:FP Ratio > 1.0 indicates net clinical benefit\n")
                 f.write("- All metrics computed within GIAB confident regions\n")
                 f.write("- WARNING: Per-Mbp and per-100-truth metrics assume non-overlapping strata.\n")
@@ -1660,7 +1728,7 @@ def process_manifest(manifest_path: str, output_prefix: str,
                 caption="Overall median recall/precision changes and absolute TP/FP burden by caller and region."
             )
             with open(overall_tex_path, "w") as f:
-                f.write("% Generated by calculate_fp_burden.py v5.3.7\n")
+                f.write(f"% Generated by calculate_fp_burden.py v{__version__}\n")
                 f.write("% Overall by caller + region (median [min-max] across samples)\n\n")
                 f.write(overall_latex)
             logging.info(f"[5b-3] Overall LaTeX table: {overall_tex_path}")
@@ -1755,7 +1823,8 @@ def process_manifest(manifest_path: str, output_prefix: str,
 
     logging.info(f"\nDone. {success_count}/{total} comparison(s) successful.")
     logging.info(f"Output files written to: {output_prefix}*")
-    return df_raw, df_summary
+
+    return df_raw, df_summary, errors
 
 # ==============================================================================
 # SINGLE-FILE MODE
@@ -1765,7 +1834,8 @@ def process_single(baseline_path: str, consensus_path: str,
                    sample: str, caller: str, condition: str,
                    output_path: str,
                    regions: Optional[List[str]] = None,
-                   filters: Optional[List[str]] = None) -> pd.DataFrame:
+                   filters: Optional[List[str]] = None,
+                   dry_run: bool = False) -> pd.DataFrame:
     """Process a single baseline-consensus pair."""
     logging.info(f"Single-file mode: {sample}/{caller}/{condition}")
 
@@ -1782,17 +1852,14 @@ def process_single(baseline_path: str, consensus_path: str,
         result = result[result["Subset"].isin(regions)]
     if filters:
         result = result[result["Filter"].isin(filters)]
-        if "ALL" in filters and "PASS" in filters:
-            logging.warning(
-                "Both 'ALL' and 'PASS' filters selected. The 'ALL' row includes all variants "
-                "(both passing and failing filters), while 'PASS' includes only passing variants. "
-                "In overall aggregation, selecting both will double-count PASS variants. "
-                "Use --filters ALL alone for complete counts, or --filters PASS alone for "
-                "filtered counts only."
-            )
 
     if result.empty:
         raise AggregationError("No rows remaining after region/filter selection")
+
+    if dry_run:
+        logging.info(f"DRY RUN: inputs validated ({len(result)} comparison rows). No output written.")
+        return result
+
 
     try:
         result.to_csv(output_path, index=False)
@@ -1851,7 +1918,7 @@ EXAMPLES:
   # Compute only specific overall levels
   python calculate_fp_burden.py \
       --manifest manifest.csv --output-prefix out/ \
-      --overall-levels caller-region caller
+      --overall-levels caller-condition-region
 
   # Skip sensitivity analyses (faster)
   python calculate_fp_burden.py \
@@ -1865,6 +1932,8 @@ EXIT CODES:
   2  Invalid arguments or missing files
   3  Manifest format error
   4  Data validation error
+  5  Batch finished, but at least one comparison failed
+
 
 REPRODUCIBILITY:
   All percentage-point (pp) values are derived as:
@@ -1877,7 +1946,7 @@ REPRODUCIBILITY:
 
 For issues, check that hap.py files contain the expected columns:
   Type, Subtype, Subset, Filter, Genotype, METRIC.Recall, METRIC.Precision,
-  QUERY.FP, QUERY.TP, TRUTH.TOTAL, Subset.IS_CONF.Size
+  QUERY.FP, QUERY.TP, TRUTH.TOTAL, TRUTH.TP, TRUTH.FN, Subset.IS_CONF.Size
         """
     )
 
@@ -1900,26 +1969,21 @@ For issues, check that hap.py files contain the expected columns:
                               help="Prefix for all output files in batch mode (default: fp_burden)")
     output_group.add_argument("--output", help="Output CSV path (single mode only; ignored with --manifest)")
     output_group.add_argument("--group-by", nargs="+", default=None,
-                              help="Columns to group by for aggregation (default: Caller Condition Type Subset Filter Genotype)")
+                              help="Columns to group by for aggregation (default: Caller Condition Type Subtype Subset Filter Genotype)")
 
     agg_group = parser.add_argument_group("Aggregation Options")
     agg_group.add_argument("--overall-levels", nargs="+", 
                            choices=[
                                "caller-condition-type-region", "caller-condition-region",
                                "caller-condition-type", "caller-condition",
-                               "caller-type-region", "caller-region",
-                               "caller-type", "caller",
-                               "condition-type-region", "condition-region",
-                               "condition-type", "condition",
-                               "type-region", "region", "type"
                            ],
-                           default=[
-                               "caller-condition-type-region", "caller-condition-region",
-                               "caller-condition-type", "caller-condition",
-                               "caller-type-region", "caller-region",
-                               "caller-type", "caller"
-                           ],
-                           help="Overall aggregation levels to compute (default: all caller-focused levels)")
+                           default=["caller-condition-region"],
+                           help="Overall aggregation levels (default: caller-condition-region, "
+                                "which sums SNVs and INDELs within each region). Levels without "
+                                "'region' need --allow-region-sum.")
+    agg_group.add_argument("--allow-region-sum", action="store_true",
+                           help="Allow overall levels that sum over regions. Use only with "
+                                "--regions listing non-overlapping stratifications.")
     agg_group.add_argument("--mom-levels", nargs="+",
                            choices=[
                                "caller-condition-type", "caller-condition",
@@ -1946,7 +2010,7 @@ For issues, check that hap.py files contain the expected columns:
                             help="Write a detailed mismatch report file listing all rows with "
                                  "mismatched TRUTH.TOTAL, Subset.IS_CONF.Size, or other "
                                  "inconsistencies between baseline and consensus")
-    util_group.add_argument("--version", action="version", version="%(prog)s 5.3.7")
+    util_group.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
 
     return parser
 
@@ -1960,7 +2024,7 @@ def main() -> int:
 
     setup_logging(verbose=args.verbose)
     logging.info("=" * 60)
-    logging.info("calculate_fp_burden.py v5.3.7 - with explicit pp derivation")
+    logging.info(f"calculate_fp_burden.py v{__version__}")
     logging.info("=" * 60)
 
     if args.manifest:
@@ -1981,9 +2045,16 @@ def main() -> int:
     if getattr(args, 'debug_columns', False):
         sys._debug_columns = True
 
+    if not args.no_overall:
+        try:
+            for level in args.overall_levels:
+                check_overall_level(level, allow_region_sum=args.allow_region_sum)
+        except AggregationError as e:
+            parser.error(str(e))
+
     try:
         if args.manifest:
-            process_manifest(
+            _, _, errors = process_manifest(
                 args.manifest,
                 args.output_prefix,
                 regions=args.regions,
@@ -1994,17 +2065,21 @@ def main() -> int:
                 mom_levels=args.mom_levels,
                 no_overall=args.no_overall,
                 no_mom=args.no_mom,
-                report_mismatches=getattr(args, 'report_mismatches', False)
+                report_mismatches=getattr(args, 'report_mismatches', False),
+                allow_region_sum=args.allow_region_sum
             )
+            if errors:
+                logging.error(f"{len(errors)} comparison(s) failed; see warnings above.")
+                return 5
         else:
             process_single(
                 args.baseline, args.consensus,
                 args.sample, args.caller, args.condition,
                 args.output,
                 regions=args.regions,
-                filters=args.filters
+                filters=args.filters,
+                dry_run=args.dry_run
             )
-
         logging.info("Done.")
         return 0
 
