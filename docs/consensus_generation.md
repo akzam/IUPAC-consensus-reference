@@ -80,7 +80,7 @@ conda install -c bioconda gatk4=4.0
 # Install FreeBayes
 conda install -c bioconda freebayes=1.3.1
 
-# NovoAlign / novoUtil: request academic license from Novocraft Technologies
+# NovoAlign / novoUtil: request a free trial license from Novocraft Technologies
 # Download and add to PATH
 export PATH="/path/to/novocraft/bin:$PATH"
 
