@@ -2,6 +2,18 @@
 
 All notable changes to `calculate_fp_burden.py` are documented in this file.
 
+## [Unreleased]
+
+## [6.1.0] – 2026-12-13
+
+### Added
+- Figure scripts for the revised manuscript (`paper/figures/`), run with `make figures`; they replace the scripts written for the earlier version.
+- `scripts/extract_roc_subsets.py`, `scripts/build_roc_curves.py` and `scripts/matched_precision.py`, and `data/roc/` with the QUAL precision-recall curves and matched-precision tables.
+- `tests/test_figures.py`, which checks the figure values and the matched-precision results against the manuscript.
+
+### Removed
+- The figure scripts written for the earlier manuscript version (`figure2_decomposition.py`, `figure3_heatmap.py`, `figureS1_per_sample_heatmap.py`, `figureS2_full_decomposition.py`).
+
 ## [6.0.0] – 2026-12-12
 
 Corrections in response to peer review. Outputs from v5.3.7 that report INDEL counts, recall from summed counts, or "overall" sums should be regenerated.

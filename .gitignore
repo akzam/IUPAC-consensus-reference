@@ -67,3 +67,6 @@ htmlcov/
 
 # Logs
 *.log
+
+# Generated figures and values (make figures)
+paper/figures/output/

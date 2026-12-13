@@ -11,8 +11,8 @@ authors:
     given-names: "Leanne M."
 repository-code: "https://github.com/akzam/IUPAC-consensus-reference"
 license: MIT
-version: 6.0.0
-date-released: 2026-12-12
+version: 6.1.0
+date-released: 2026-12-13
 
 preferred-citation:
   type: article

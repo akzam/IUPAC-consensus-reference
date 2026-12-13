@@ -21,17 +21,24 @@ The results are descriptive: three GIAB samples (HG001, HG002, HG005), three cal
 | Run the reporting script | [`docs/usage_manual.md`](docs/usage_manual.md) |
 | See the formulas | [`docs/supplemental_methods.md`](docs/supplemental_methods.md) |
 | Read the technical specification | [`docs/technical_manual.md`](docs/technical_manual.md) |
-| Reproduce the figures | [`paper/`](paper/) |
+| Reproduce the figures | [`paper/README.md`](paper/README.md) (`make figures`) |
+| Precision-recall (QUAL) data | [`data/roc/README.md`](data/roc/README.md) |
 
 ```
 IUPAC-consensus-reference/
 ├── docs/                    # Methods, usage and technical documentation
 ├── scripts/
-│   └── calculate_fp_burden.py   # Reporting script (reads hap.py outputs)
+│   ├── calculate_fp_burden.py   # Reporting script (reads hap.py outputs)
+│   ├── extract_roc_subsets.py   # hap.py ROC files -> long table (step 1)
+│   ├── build_roc_curves.py      # standardised compact curve table (step 2)
+│   └── matched_precision.py     # matched-precision recall and maximum F1
 ├── examples/
 │   ├── happy_outputs/       # Real hap.py rows: 3 samples x 3 callers x 3 pipelines
 │   └── manifests/           # Manifests for the examples
-├── paper/                   # Figure scripts
+├── data/
+│   ├── happy_outputs/       # hap.py extended.csv for every sample, pipeline and caller
+│   └── roc/                 # QUAL precision-recall curves and matched-precision tables
+├── paper/figures/           # Scripts for the manuscript figures (make figures)
 ├── tests/                   # pytest suite, including an end-to-end check on the examples
 └── .github/                 # Issue templates and CI
 ```
@@ -136,6 +143,18 @@ done
 # Outputs per VCF: *.extended.csv (overall and subtype rows per stratification,
 # ALL and PASS) and *.roc.*.csv.gz (precision-recall by QUAL threshold).
 ```
+
+---
+
+## Reproducing the figures
+
+```bash
+pip install -r requirements-figures.txt
+make figures    # Fig. 2, 3, 4 and Supp. Figs S1-S3 into paper/figures/output/
+make test       # compares the results with the numbers in the manuscript
+```
+
+See [`paper/README.md`](paper/README.md) for the figure-to-script map and [`data/roc/README.md`](data/roc/README.md) for the precision-recall workflow.
 
 ---
 
