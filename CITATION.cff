@@ -24,5 +24,20 @@ preferred-citation:
     - family-names: "Dibbens"
       given-names: "Leanne M."
   title: "IUPAC-encoded common SNPs in the GRCh38 reference and short-read variant calling in difficult genomic regions: a stratified benchmark with novoAlign"
-  status: preprint
+  status: submitted
   year: 2026
+
+references:
+  - type: article
+    authors:
+      - family-names: "Saidin"
+        given-names: "Akzam"
+      - family-names: "Ricos"
+        given-names: "Michael G."
+      - family-names: "Dibbens"
+        given-names: "Leanne M."
+    title: "IUPAC Consensus References Improve Short-Read Variant Detection in Clinically Challenging Regions: A Stratified Benchmarking Study with BurdenBench"
+    journal: "bioRxiv"
+    status: preprint
+    year: 2026
+    doi: "10.64898/2026.08.12.744558"

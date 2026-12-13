@@ -5,7 +5,7 @@
 
 Workflow and reporting scripts for:
 
-> Saidin A, Ricos MG, Dibbens LM. IUPAC-encoded common SNPs in the GRCh38 reference and short-read variant calling in difficult genomic regions: a stratified benchmark with novoAlign. Manuscript in preparation (2026). An earlier version is on bioRxiv ([preprint DOI]).
+> Saidin A, Ricos MG, Dibbens LM. IUPAC-encoded common SNPs in the GRCh38 reference and short-read variant calling in difficult genomic regions: a stratified benchmark with novoAlign. Manuscript in preparation (2026). An earlier version is on bioRxiv (https://doi.org/10.64898/2026.08.12.744558).
 
 Common SNP alleles are written into GRCh38.p13 as IUPAC ambiguity codes, which keeps the reference's contigs, lengths and coordinates. Reads are aligned with novoAlign, which scores a read base as a match if it matches any base an IUPAC code allows. The main comparison is novoAlign/IUPAC against novoAlign/GRCh38, which differ only in the reference; BWA-MEM/GRCh38 is included as standard practice.
 
