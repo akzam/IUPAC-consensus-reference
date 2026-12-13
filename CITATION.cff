@@ -23,6 +23,6 @@ preferred-citation:
       given-names: "Michael G."
     - family-names: "Dibbens"
       given-names: "Leanne M."
-  title: "IUPAC encoding of common SNPs in GRCh38 increases short-read variant recall in low-mappability regions, with caller-dependent precision: a stratified benchmark with novoAlign"
+  title: "IUPAC-encoded common SNPs in the GRCh38 reference and short-read variant calling in difficult genomic regions: a stratified benchmark with novoAlign"
   status: preprint
   year: 2026

@@ -816,4 +816,4 @@ Generate reproducibility audit document.
 
 1. Krusche P, et al. **Haplotype comparison tools / hap.py.** 2018.
 2. Dwarshuis N, et al. **The GIAB genomic stratifications resource for human reference genomes.** *Nat Commun* 2024.
-3. Saidin A, Ricos MG, Dibbens LM. **IUPAC encoding of common SNPs in GRCh38 increases short-read variant recall in low-mappability regions, with caller-dependent precision: a stratified benchmark with novoAlign.** Manuscript in preparation. 2026.
+3. Saidin A, Ricos MG, Dibbens LM. **IUPAC-encoded common SNPs in the GRCh38 reference and short-read variant calling in difficult genomic regions: a stratified benchmark with novoAlign.** Manuscript in preparation. 2026.

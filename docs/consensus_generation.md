@@ -2,7 +2,7 @@
 
 This document describes the complete command-line workflow used in:
 
-> **IUPAC encoding of common SNPs in GRCh38 increases short-read variant recall in low-mappability regions, with caller-dependent precision: a stratified benchmark with novoAlign**  
+> **IUPAC-encoded common SNPs in the GRCh38 reference and short-read variant calling in difficult genomic regions: a stratified benchmark with novoAlign**  
 > Saidin A, Ricos MG, Dibbens LM. Manuscript in preparation. 2026.
 
 ---

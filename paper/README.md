@@ -2,7 +2,7 @@
 
 Scripts that rebuild the manuscript figures from the hap.py outputs in `data/happy_outputs/` and the precision-recall curves in `data/roc/`.
 
-> Saidin A, Ricos MG, Dibbens LM. IUPAC encoding of common SNPs in GRCh38 increases short-read variant recall in low-mappability regions, with caller-dependent precision: a stratified benchmark with novoAlign. Manuscript in preparation (2026).
+> Saidin A, Ricos MG, Dibbens LM. IUPAC-encoded common SNPs in the GRCh38 reference and short-read variant calling in difficult genomic regions: a stratified benchmark with novoAlign. Manuscript in preparation (2026).
 
 ## Reproduce everything
 
