@@ -20,7 +20,7 @@ See `scripts/matched_precision.py` and Section 9 of the Supplementary Methods. F
 
 ## Regenerating
 
-The full hap.py ROC outputs (about 17 GB zipped) are not in the repository. The extracted tables produced by step 1 (about 0.7 GB for all five truth sets, original run names) are archived at [Zenodo DOI of the data record].
+The full hap.py ROC outputs (about 17 GB zipped) are not in the repository. The extracted tables produced by step 1 (about 0.7 GB for all five truth sets, original run names) are archived at <https://doi.org/10.5281/zenodo.25141197>.
 
 ```bash
 # 1. cut the hap.py roc.all.csv.gz files down to the stratifications used (one run per sample or truth set)

@@ -43,7 +43,7 @@ IUPAC-consensus-reference/
 └── .github/                 # Issue templates and CI
 ```
 
-The full hap.py outputs for every sample, pipeline and caller are archived at [Zenodo DOI].
+The full hap.py outputs for every sample, pipeline and caller are archived with release v6.1.0 at <https://doi.org/10.5281/zenodo.25141084>. The extracted QUAL precision-recall tables for all reference configurations are archived at <https://doi.org/10.5281/zenodo.25141197>.
 
 ---
 

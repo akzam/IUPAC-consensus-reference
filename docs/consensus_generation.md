@@ -116,7 +116,7 @@ All commands were run with the following versions. Use of Conda or Docker is str
 
 Extract single-nucleotide variants (SNVs) from population databases and filter by allele frequency. This step is repeated for each database and AF threshold.
 
-### 1.1 gnomAD v3
+### 1.1 gnomAD v3 (r3.0)
 
 ```bash
 # Input: gnomAD v3 VCF (downloaded from https://gnomad.broadinstitute.org/)
